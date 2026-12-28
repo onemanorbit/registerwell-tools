@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.onemanorbit/website-tech-finder",
+  "title": "Website Tech Stack Lookup",
+  "description": "Find a website's CMS, shop, analytics, ad pixels, payment, chat, hosting, CDN and email provider.",
+  "version": "1.0.0",
+  "websiteUrl": "https://apify.com/registerwell/website-tech-finder",
+  "repository": {
+    "url": "https://github.com/onemanorbit/registerwell-tools",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.apify.com/?tools=registerwell/website-tech-finder"
+    }
+  ]
+}

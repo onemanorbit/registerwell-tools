@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.onemanorbit/image-to-text",
+  "title": "Image to Text OCR",
+  "description": "OCR for photos, screenshots and scanned PDFs in 14 languages, with per-line confidence.",
+  "version": "1.0.0",
+  "websiteUrl": "https://apify.com/registerwell/image-to-text",
+  "repository": {
+    "url": "https://github.com/onemanorbit/registerwell-tools",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.apify.com/?tools=registerwell/image-to-text"
+    }
+  ]
+}

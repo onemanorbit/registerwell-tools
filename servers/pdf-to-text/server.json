@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.onemanorbit/pdf-to-text",
+  "title": "PDF to Text and Markdown",
+  "description": "Turn public text PDFs into plain text and Markdown, page by page, up to 1,000 PDFs per run.",
+  "version": "1.0.0",
+  "websiteUrl": "https://apify.com/registerwell/pdf-to-text",
+  "repository": {
+    "url": "https://github.com/onemanorbit/registerwell-tools",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.apify.com/?tools=registerwell/pdf-to-text"
+    }
+  ]
+}
