@@ -1,0 +1,223 @@
+{
+  "name": "Monitor competitor tech stacks from a Google Sheet",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      },
+      "id": "3edae4d0-176d-59d9-baac-39b9eb50d547",
+      "name": "Every Monday at 6",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Competitors"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1"
+        },
+        "options": {}
+      },
+      "id": "dd7cf5e7-5634-5106-b7d1-affd5124f05b",
+      "name": "Read the domain list",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One Actor run per 100 domains keeps each run well inside the 300 second limit of the synchronous API.\nconst perRun = 100;\nconst domains = [...new Set($input.all().map((i) => String(i.json.domain ?? '').trim()).filter(Boolean))];\n\nconst batches = [];\nfor (let i = 0; i < domains.length; i += perRun) {\n  batches.push({ json: { websites: domains.slice(i, i + perRun) } });\n}\nreturn batches;\n"
+      },
+      "id": "ca1c7519-74c6-5dd3-8f96-642b3a7e0624",
+      "name": "Group domains, 100 per run",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/registerwell~website-tech-finder/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "timeout",
+              "value": "300"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ websites: $json.websites, checkDns: true }) }}",
+        "options": {
+          "timeout": 320000
+        }
+      },
+      "id": "39b02fc3-3961-518a-81f1-173da522f19f",
+      "name": "Detect the tech stack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Matches each result to its sheet row and lists what changed since the last check.\nconst norm = (s) =>\n  String(s ?? '')\n    .trim()\n    .toLowerCase()\n    .replace(/^https?:\\/\\//, '')\n    .replace(/^www\\./, '')\n    .split(/[/?#]/)[0]\n    .replace(/\\.$/, '');\nconst list = (a) => (Array.isArray(a) ? a.join(', ') : (a ?? ''));\n\nconst rows = new Map($('Read the domain list').all().map((r) => [norm(r.json.domain), r.json]));\nconst done = new Set();\nconst out = [];\n\nfor (const { json: r } of $input.all()) {\n  const key = [r.website, r.id, r.domain, r.finalUrl].map(norm).find((k) => rows.has(k));\n  if (!key || done.has(key)) continue;\n  done.add(key);\n  const row = rows.get(key);\n  const checkedAt = r.fetchedAt ?? new Date().toISOString();\n\n  if (r.recordType === 'error') {\n    // Keep the last known stack, only note the problem.\n    out.push({ json: { domain: row.domain, checkedAt, error: `${r.errorCode ?? 'ERROR'}: ${r.errorMessage ?? ''}`.trim() } });\n    continue;\n  }\n\n  const now = [...new Set((r.technologies ?? []).map((t) => t.name))].sort();\n  const before = String(row.technologies ?? '')\n    .split(',')\n    .map((s) => s.trim())\n    .filter(Boolean);\n\n  let changes = 'first check';\n  if (row.checkedAt) {\n    const added = now.filter((t) => !before.includes(t));\n    const removed = before.filter((t) => !now.includes(t));\n    changes =\n      [added.length ? `added: ${added.join(', ')}` : '', removed.length ? `removed: ${removed.join(', ')}` : '']\n        .filter(Boolean)\n        .join('; ') || 'no change';\n  }\n\n  out.push({\n    json: {\n      domain: row.domain,\n      cms: r.cms ?? '',\n      websiteBuilder: r.websiteBuilder ?? '',\n      shopSoftware: r.shopSoftware ?? '',\n      frameworks: list(r.frameworks),\n      analytics: list(r.analytics),\n      advertising: list(r.advertising),\n      hosting: list(r.hosting),\n      cdn: list(r.cdn),\n      payment: list(r.payment),\n      emailProvider: r.emailProvider ?? '',\n      dnsProvider: r.dnsProvider ?? '',\n      technologyCount: r.technologyCount ?? now.length,\n      technologies: now.join(', '),\n      changes,\n      checkedAt,\n      error: '',\n    },\n  });\n}\n\nreturn out;\n"
+      },
+      "id": "50ead3a8-9e37-554b-90c6-7d3e548a66b7",
+      "name": "Compare with the last check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "Competitors"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [
+            "domain"
+          ],
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "37ffb07b-4e1b-5b67-aa89-b28f172b29a9",
+      "name": "Write results to the sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Competitor tech stack monitor\n\nEvery Monday this reads the domains in your Google Sheet, detects what each website runs (CMS, shop software, frameworks, analytics, ad pixels, hosting, CDN, payment, chat, email and DNS provider) and writes the result back to the same row, with a `changes` column such as `added: HubSpot; removed: Intercom`.\n\n### Sheet\nRow 1 holds these headers (only `domain` needs values):\n`domain, cms, websiteBuilder, shopSoftware, frameworks, analytics, advertising, hosting, cdn, payment, emailProvider, dnsProvider, technologyCount, technologies, changes, checkedAt, error`\n\n### Setup\n1. Create a free Apify account and copy your API token.\n2. In **Detect the tech stack**, create a *Header Auth* credential: name `Authorization`, value `Bearer YOUR_APIFY_TOKEN`.\n3. Connect Google Sheets and pick your sheet in both Sheets nodes.\n4. Run it once by hand, then activate it.\n\n### Good to know\n- The first run fills the columns. Later runs compare against the `technologies` column.\n- If a site cannot be read, the old stack stays and `error` says why (blocked, unreachable, timeout).\n- Detection reads the home page HTML, headers and DNS. Tools loaded only after a click or a login are not seen.\n- Cost: `registerwell/website-tech-finder` charges $1.20 per 1,000 websites on the free Apify plan (lower on paid plans). Errors are not charged.",
+        "height": 760,
+        "width": 440,
+        "color": 4
+      },
+      "id": "d2de92d0-da46-5490-9b47-3058bc92ee86",
+      "name": "Read me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -300
+      ]
+    }
+  ],
+  "connections": {
+    "Every Monday at 6": {
+      "main": [
+        [
+          {
+            "node": "Read the domain list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the domain list": {
+      "main": [
+        [
+          {
+            "node": "Group domains, 100 per run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Group domains, 100 per run": {
+      "main": [
+        [
+          {
+            "node": "Detect the tech stack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Detect the tech stack": {
+      "main": [
+        [
+          {
+            "node": "Compare with the last check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare with the last check": {
+      "main": [
+        [
+          {
+            "node": "Write results to the sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

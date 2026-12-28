@@ -1,0 +1,207 @@
+{
+  "name": "Convert PDFs to Markdown chunks for RAG with a webhook",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "pdf-to-markdown",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "258bcc99-e54d-5743-824f-da0ce914eaab",
+      "name": "Receive PDF links",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "7c71a8c9-afd8-5e7d-a096-0f0583f77c7f"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8fa5866b-449a-5727-b82e-963008d7f951",
+              "leftValue": "={{ $json.body.pdfUrls }}",
+              "operator": {
+                "type": "array",
+                "operation": "notEmpty",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e0e91de0-c889-5a3b-8a1e-3c0f52fd0bae",
+      "name": "Are there PDF links?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/registerwell~pdf-to-text/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "timeout",
+              "value": "300"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ pdfUrls: $json.body.pdfUrls, output: 'markdown', maxPages: $json.body.maxPages || 100 }) }}",
+        "options": {
+          "timeout": 320000
+        }
+      },
+      "id": "e06adb78-7005-5f5f-99fb-588ca80a1616",
+      "name": "Convert PDFs to Markdown",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Splits each Markdown document into chunks at headings and paragraph breaks.\n// Every chunk keeps its source link, title and heading path as metadata.\nconst body = $('Receive PDF links').first().json.body ?? {};\nconst maxChars = Number(body.chunkSize) > 200 ? Number(body.chunkSize) : 1500;\n\nconst chunks = [];\nconst failed = [];\nconst warnings = [];\n\nconst hardSplit = (text) => {\n  // Splits one very long paragraph at sentence ends, or hard at maxChars.\n  const parts = [];\n  let rest = text;\n  while (rest.length > maxChars) {\n    let cut = rest.lastIndexOf('. ', maxChars);\n    if (cut < maxChars / 2) cut = maxChars;\n    else cut += 1;\n    parts.push(rest.slice(0, cut).trim());\n    rest = rest.slice(cut);\n  }\n  if (rest.trim()) parts.push(rest.trim());\n  return parts;\n};\n\nfor (const { json: d } of $input.all()) {\n  if (d.recordType !== 'document') {\n    failed.push({\n      url: d.url ?? d.id ?? null,\n      errorCode: d.errorCode ?? null,\n      errorMessage: d.errorMessage ?? null,\n      hint: d.errorCode === 'NO_TEXT' ? 'This looks like a scanned PDF. Send it to an OCR tool such as registerwell/image-to-text.' : undefined,\n    });\n    continue;\n  }\n  if (Array.isArray(d.pagesWithoutText) && d.pagesWithoutText.length) {\n    warnings.push({ url: d.url, message: `Pages without text (often scans): ${d.pagesWithoutText.join(', ')}` });\n  }\n  if (d.isTruncated) {\n    warnings.push({ url: d.url, message: `Only pages ${d.firstPageRead} to ${d.firstPageRead + d.pagesRead - 1} of ${d.pageCount} were read.` });\n  }\n\n  const headings = [];\n  let buffer = [];\n  let hasBody = false;\n  let index = 0;\n\n  const flush = () => {\n    const text = buffer.join('\\n\\n').trim();\n    buffer = [];\n    hasBody = false;\n    if (!text) return;\n    chunks.push({\n      id: `${d.url}#${index}`,\n      pageContent: text,\n      metadata: {\n        source: d.url,\n        title: d.title ?? d.fileName ?? null,\n        heading: headings.filter(Boolean).join(' > '),\n        chunk: index,\n        pageCount: d.pageCount ?? null,\n      },\n    });\n    index += 1;\n  };\n\n  const blocks = String(d.markdown ?? '')\n    .split(/\\n\\s*\\n/)\n    .map((b) => b.trim())\n    .filter(Boolean);\n\n  for (const block of blocks) {\n    const h = block.match(/^(#{1,6})\\s+(.+)$/);\n    if (h) {\n      // A heading starts a new chunk. Headings with no text between them stay together.\n      if (hasBody) flush();\n      const level = h[1].length;\n      headings.length = level - 1;\n      headings[level - 1] = h[2].trim();\n      buffer.push(block);\n      continue;\n    }\n    for (const piece of block.length > maxChars ? hardSplit(block) : [block]) {\n      const size = buffer.reduce((n, b) => n + b.length + 2, 0);\n      if (hasBody && size + piece.length > maxChars) flush();\n      buffer.push(piece);\n      hasBody = true;\n    }\n  }\n  flush();\n}\n\nreturn [{ json: { chunkCount: chunks.length, chunks, failed, warnings } }];\n"
+      },
+      "id": "ab4937c7-ac7c-56f1-8b4d-278c8ac415f4",
+      "name": "Split Markdown into chunks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      },
+      "id": "9a27e073-6174-5ae7-90a2-5f0b6648f466",
+      "name": "Return the chunks",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"error\": \"Send a JSON body like {\\\"pdfUrls\\\": [\\\"https://example.com/file.pdf\\\"]}\"\n}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "22fd2692-58ce-5d72-adc2-f810f6a0b27f",
+      "name": "Answer: no PDF links",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## PDF links in, Markdown chunks out\n\nPOST a list of public PDF links to this webhook. Each PDF is converted to Markdown (headings, lists and paragraphs kept, running headers, footers and page numbers left out), split at headings into chunks, and returned as JSON ready for a vector store.\n\n### Request\n```\nPOST /webhook/pdf-to-markdown\n{\n  \"pdfUrls\": [\"https://www.rfc-editor.org/rfc/rfc9309.pdf\"],\n  \"chunkSize\": 1500,\n  \"maxPages\": 100\n}\n```\n### Response\n`chunks` (each with `pageContent` and `metadata`: source, title, heading path, chunk number), `failed` and `warnings`.\n\n### Setup\n1. Create a free Apify account and copy your API token.\n2. In **Convert PDFs to Markdown**, create a *Header Auth* credential: name `Authorization`, value `Bearer YOUR_APIFY_TOKEN`.\n3. Protect the webhook (Authentication option in **Receive PDF links**) before you share its URL.\n\n### To load a vector store\nAfter **Split Markdown into chunks**, add *Split Out* on `chunks`, then your vector store node (Qdrant, Pinecone, Supabase, PGVector) with a Default Data Loader reading `pageContent`.\n\n### Limits\n- Text PDFs only, no OCR. Scans come back in `failed` with `NO_TEXT`; send those to `registerwell/image-to-text`.\n- Up to 200 pages per PDF per run. Tables come out as lines of text.\n- The synchronous API waits at most 300 seconds, so send batches of tens, not hundreds, of large PDFs.\n- Cost: `registerwell/pdf-to-text` charges $2.40 per 1,000 PDFs on the free Apify plan (lower on paid plans). Failed PDFs are not charged.",
+        "height": 860,
+        "width": 480,
+        "color": 4
+      },
+      "id": "798a740d-3928-591a-bbb9-d4402e13f32c",
+      "name": "Read me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -420
+      ]
+    }
+  ],
+  "connections": {
+    "Receive PDF links": {
+      "main": [
+        [
+          {
+            "node": "Are there PDF links?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Convert PDFs to Markdown": {
+      "main": [
+        [
+          {
+            "node": "Split Markdown into chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Markdown into chunks": {
+      "main": [
+        [
+          {
+            "node": "Return the chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Are there PDF links?": {
+      "main": [
+        [
+          {
+            "node": "Convert PDFs to Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Answer: no PDF links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

@@ -41,6 +41,13 @@ npm install apify-client      # JavaScript / TypeScript
 
 ---
 
+## Guides and n8n templates
+
+- [How to check if GPTBot and ClaudeBot can crawl your site (in bulk)](guides/01-check-gptbot-claudebot-crawl-access-in-bulk.md)
+- [Convert PDFs to Markdown for RAG without running your own parser](guides/02-convert-pdfs-to-markdown-for-rag.md)
+- [Get daily EU and UK public tender alerts](guides/03-daily-eu-uk-public-tender-alerts.md)
+- n8n workflows (import the JSON in n8n): [daily tender alert by email](n8n/), [PDF to Markdown chunks for RAG](n8n/), [competitor tech stack monitor from a Google Sheet](n8n/)
+
 ## Use as an MCP server (Claude, ChatGPT, Cursor, VS Code)
 
 Every tool is a remote MCP server hosted by Apify (Streamable HTTP). You sign in with your Apify account over OAuth the first time you connect, so no token goes into the config.

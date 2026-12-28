@@ -1,0 +1,285 @@
+{
+  "name": "Daily EU and UK public tender alert by email",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "9023c7ed-6ef1-5b66-af0c-d622605f4e7a",
+      "name": "Every morning at 7",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f3a81263-aa93-5182-a513-cb7cf86a7e19",
+              "name": "keywords",
+              "value": "={{ [\"software\", \"Softwareentwicklung\", \"logiciel\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "ea8b50c5-6b56-5d46-a0df-2382cfd6594e",
+              "name": "cpvCodes",
+              "value": "={{ [] }}",
+              "type": "array"
+            },
+            {
+              "id": "8d222129-8f63-5b8b-b318-a1d64392cc1e",
+              "name": "countries",
+              "value": "={{ [\"DE\", \"FR\", \"IE\", \"NL\", \"GB\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "94fc2b10-7938-5c7d-9d98-d527106348ed",
+              "name": "lookBack",
+              "value": "3 days",
+              "type": "string"
+            },
+            {
+              "id": "ca460206-a494-5a4c-b3c6-c51218d4ee58",
+              "name": "maxResults",
+              "value": 200,
+              "type": "number"
+            },
+            {
+              "id": "41765450-068c-5ffe-8c86-957b48d19eb8",
+              "name": "emailTo",
+              "value": "you@example.com",
+              "type": "string"
+            },
+            {
+              "id": "7abe926c-b6ea-54c1-8e47-1292ad348958",
+              "name": "emailFrom",
+              "value": "tenders@example.com",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "23dac4a4-79a0-598c-9e07-3ceab9803895",
+      "name": "Your search",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/registerwell~eu-uk-public-tenders/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "timeout",
+              "value": "300"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ keywords: $json.keywords, cpvCodes: $json.cpvCodes, countries: $json.countries, dateFrom: $json.lookBack, maxResults: $json.maxResults }) }}",
+        "options": {
+          "timeout": 320000
+        }
+      },
+      "id": "10452980-46fb-58ce-b19b-e5f04fafba85",
+      "name": "Find matching tenders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cd5c8240-4b3b-58f5-ad42-cb2655f40889",
+              "leftValue": "={{ $json.recordType }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "tender"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b8e03f1a-bd61-5870-9265-e96ef63e2b45",
+      "name": "Keep tenders only",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "dedupeValue": "={{ $json.id }}",
+        "options": {}
+      },
+      "id": "173f4e2d-2778-5202-8995-e10717536b29",
+      "name": "Skip tenders already sent",
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds one HTML email from all new tenders, earliest deadline first.\nconst esc = (s) => String(s ?? '').replace(/[&<>\"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' })[c]);\nconst value = (t) => (t.valueAmount == null ? 'not stated' : `${Number(t.valueAmount).toLocaleString('en-GB')} ${t.valueCurrency ?? ''}`.trim());\n\nconst tenders = $input\n  .all()\n  .map((i) => i.json)\n  .sort((a, b) => String(a.deadlineDate ?? '9999').localeCompare(String(b.deadlineDate ?? '9999')));\n\nconst rows = tenders\n  .map(\n    (t) => `<tr>\n  <td style=\"padding:6px;border-bottom:1px solid #ddd\"><a href=\"${esc(t.sourceUrl)}\">${esc(t.title)}</a><br><small>${esc(t.englishHeading ?? '')}</small></td>\n  <td style=\"padding:6px;border-bottom:1px solid #ddd\">${esc(t.buyerName)}<br><small>${esc([t.buyerCity, t.buyerCountry].filter(Boolean).join(', '))}</small></td>\n  <td style=\"padding:6px;border-bottom:1px solid #ddd\">${esc(value(t))}</td>\n  <td style=\"padding:6px;border-bottom:1px solid #ddd\">${esc(t.deadlineDate ?? 'not stated')}</td>\n</tr>`,\n  )\n  .join('\\n');\n\nconst attributions = [...new Set(tenders.map((t) => t.attribution).filter(Boolean))];\n\nconst html = `<p>${tenders.length} new public tender${tenders.length === 1 ? '' : 's'} match your search.</p>\n<table style=\"border-collapse:collapse;font-family:sans-serif;font-size:14px\">\n<tr><th align=\"left\">Tender</th><th align=\"left\">Buyer</th><th align=\"left\">Value</th><th align=\"left\">Deadline</th></tr>\n${rows}\n</table>\n<p style=\"color:#666;font-size:12px\">${attributions.map(esc).join('<br>')}</p>`;\n\nreturn [\n  {\n    json: {\n      count: tenders.length,\n      subject: `${tenders.length} new public tender${tenders.length === 1 ? '' : 's'} for your search`,\n      html,\n    },\n  },\n];\n"
+      },
+      "id": "3eddab85-ddd1-5272-aa6b-48869b2f1fa1",
+      "name": "Build the digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Your search').first().json.emailFrom }}",
+        "toEmail": "={{ $('Your search').first().json.emailTo }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "40eb8f30-e167-5a91-809d-30e96b8e3eed",
+      "name": "Email the digest",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Daily EU and UK public tender alert\n\nEvery morning this reads new tender notices from **TED** (EU), **Find a Tender** and **Contracts Finder** (UK), keeps the ones that match your keywords, CPV codes and countries, and emails you only the ones you have not seen before.\n\n### Setup\n1. Create a free Apify account and copy your API token (Apify Console > Settings > API & Integrations).\n2. In **Find matching tenders**, create a *Header Auth* credential: name `Authorization`, value `Bearer YOUR_APIFY_TOKEN`.\n3. Edit **Your search**: keywords, CPV codes (e.g. `72` = all IT services), two-letter country codes (`GB` = UK portals), your email.\n4. Add an SMTP credential to **Email the digest** (or swap it for a Gmail, Outlook or Slack node).\n5. Activate the workflow.\n\n### Good to know\n- Every filter narrows the search: keywords, CPV codes and countries must all match.\n- TED notices are in the buyer's language, so add local words (e.g. `Softwareentwicklung`).\n- It looks back 3 days so weekends and late publications are not missed. **Skip tenders already sent** stops repeats.\n- No new tenders means no email.\n- Only open tender notices are returned, not awards.\n- Cost: the Actor `registerwell/eu-uk-public-tenders` charges $0.95 per 1,000 tenders on the free Apify plan (lower on paid plans), plus a tiny start fee per run.\n- Keep the attribution line at the bottom of the email if you forward the data.",
+        "height": 720,
+        "width": 440,
+        "color": 4
+      },
+      "id": "6b8516b3-ad16-55a1-8b76-aa1e68010233",
+      "name": "Read me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -260
+      ]
+    }
+  ],
+  "connections": {
+    "Every morning at 7": {
+      "main": [
+        [
+          {
+            "node": "Your search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Your search": {
+      "main": [
+        [
+          {
+            "node": "Find matching tenders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find matching tenders": {
+      "main": [
+        [
+          {
+            "node": "Keep tenders only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep tenders only": {
+      "main": [
+        [
+          {
+            "node": "Skip tenders already sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip tenders already sent": {
+      "main": [
+        [
+          {
+            "node": "Build the digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build the digest": {
+      "main": [
+        [
+          {
+            "node": "Email the digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
